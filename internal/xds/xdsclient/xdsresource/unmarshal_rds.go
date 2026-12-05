@@ -102,8 +102,18 @@ func generateRDSUpdateFromRouteConfiguration(rc *v3routepb.RouteConfiguration, b
 		if err != nil {
 			return RouteConfigUpdate{}, fmt.Errorf("received route is invalid: %v", err)
 		}
+		// Host names are case-insensitive. Fold the domains to lower case once
+		// here, so that virtual host matching on the data plane only needs to
+		// fold the request authority.
+		var domains []string
+		if ds := vh.GetDomains(); len(ds) > 0 {
+			domains = make([]string, len(ds))
+			for i, d := range ds {
+				domains[i] = strings.ToLower(d)
+			}
+		}
 		vhOut := &VirtualHost{
-			Domains:     vh.GetDomains(),
+			Domains:     domains,
 			Routes:      routes,
 			RetryConfig: rc,
 		}
@@ -299,7 +309,10 @@ func routesProtoToSlice(routes []*v3routepb.Route, csps map[string]clusterspecif
 				}
 				header.StringMatch = &sm
 			}
-			header.Name = h.GetName()
+			// The metadata the matchers run against always has lowercase keys,
+			// so a name that contains an uppercase character matches no header
+			// and the route holding it never fires.
+			header.Name = strings.ToLower(h.GetName())
 			invert := h.GetInvertMatch()
 			header.InvertMatch = &invert
 			route.Headers = append(route.Headers, &header)
